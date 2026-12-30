@@ -1470,6 +1470,17 @@ static void pev_runFsm(void)
       if (pev_state == PEV_STATE_NotYetInitialized) pev_enterState(PEV_STATE_Connected);
    }
 
+   /* Between ChargeParameterDiscovery and the charging loop, the stop conditions (enable=0, CAN timeout, stop button,
+      inlet overheated) must also be respected. Otherwise we would close the contactors although the BMS/VCU does not
+      allow it, or based on an outdated BatteryVoltage. This is checked before calling the state function, so that the
+      contactors are not turned on in the same cycle. There is no charge current yet, so we use the safe-shutdown-sequence. */
+   if (pev_state >= PEV_STATE_WaitForConnectorLock && pev_state <= PEV_STATE_WaitForContactorsClosed
+       && hardwareInterface_stopChargeRequested())
+   {
+      addToTrace(MOD_PEV, "Stop requested before the charging loop. Entering safe shutdown.");
+      pev_enterState(PEV_STATE_SequenceTimeout);
+   }
+
    stateFunctions[pev_state](); //call state function
 
    if (tcp_takeReceiveError() && pev_state >= PEV_STATE_WaitForSupportedApplicationProtocolResponse
